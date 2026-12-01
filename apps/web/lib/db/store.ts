@@ -1,5 +1,6 @@
 import "server-only";
-import type { DataSourceIds } from "@careersync/core/notion";
+import { createHash, randomBytes } from "node:crypto";
+import { DEFAULT_CATEGORIES, type DataSourceIds } from "@careersync/core/notion";
 import { decrypt, decryptOrNull, encrypt, encryptOrNull } from "../crypto";
 import { db } from "./client";
 
@@ -154,6 +155,10 @@ export interface UserSettings {
   postLeadDays: number;
   notifyWebhookUrl: string;
   autoDigest: boolean;
+  /** 성과 대분류 (순서 = 이력서 순서) */
+  achievementCategories: string[];
+  /** 이력서 핵심 성과: 대분류마다 보여 줄 문장 수 */
+  resumeTopN: number;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -165,6 +170,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   postLeadDays: 3,
   notifyWebhookUrl: "",
   autoDigest: true,
+  achievementCategories: [...DEFAULT_CATEGORIES],
+  resumeTopN: 4,
+};
+
+const parseCategories = (raw: string | null) => {
+  const list = (raw ?? "").split("\n").map((c) => c.trim()).filter(Boolean);
+  return list.length ? list : [...DEFAULT_CATEGORIES];
 };
 
 export async function getSettings(userId: string): Promise<UserSettings> {
@@ -179,6 +191,8 @@ export async function getSettings(userId: string): Promise<UserSettings> {
       post_lead_days: number;
       notify_webhook_url: string | null;
       auto_digest: boolean;
+      achievement_categories: string | null;
+      resume_top_n: number;
     }[]
   >`select * from user_settings where user_id = ${userId}`;
   if (!r) return { ...DEFAULT_SETTINGS };
@@ -191,6 +205,8 @@ export async function getSettings(userId: string): Promise<UserSettings> {
     postLeadDays: r.post_lead_days,
     notifyWebhookUrl: decryptOrNull(r.notify_webhook_url) ?? "",
     autoDigest: r.auto_digest,
+    achievementCategories: parseCategories(r.achievement_categories),
+    resumeTopN: r.resume_top_n,
   };
 }
 
@@ -206,6 +222,8 @@ export async function saveSettings(userId: string, s: UserSettings): Promise<voi
     post_lead_days: s.postLeadDays,
     notify_webhook_url: encryptOrNull(s.notifyWebhookUrl),
     auto_digest: s.autoDigest,
+    achievement_categories: s.achievementCategories.join("\n") || null,
+    resume_top_n: s.resumeTopN,
   };
   await sql`
     insert into user_settings ${sql(row)}
@@ -213,7 +231,43 @@ export async function saveSettings(userId: string, s: UserSettings): Promise<voi
       resume_name = excluded.resume_name, resume_headline = excluded.resume_headline, denylist = excluded.denylist,
       velog_username = excluded.velog_username, post_interval_days = excluded.post_interval_days,
       post_lead_days = excluded.post_lead_days, notify_webhook_url = excluded.notify_webhook_url,
-      auto_digest = excluded.auto_digest, updated_at = now()`;
+      auto_digest = excluded.auto_digest, achievement_categories = excluded.achievement_categories,
+      resume_top_n = excluded.resume_top_n, updated_at = now()`;
+}
+
+// ---------- AI 용 경력 문서 비밀 링크 ----------
+
+const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** 지금 링크의 토큰 (없으면 null) */
+export async function getAiDocToken(userId: string): Promise<string | null> {
+  const sql = await db();
+  const [r] = await sql<{ ai_doc_token: string | null }[]>`select ai_doc_token from user_settings where user_id = ${userId}`;
+  return decryptOrNull(r?.ai_doc_token);
+}
+
+/** 새 토큰 발급 (예전 링크는 바로 끊긴다) */
+export async function rotateAiDocToken(userId: string): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const sql = await db();
+  await sql`
+    insert into user_settings (user_id, ai_doc_token, ai_doc_token_hash) values (${userId}, ${encrypt(token)}, ${tokenHash(token)})
+    on conflict (user_id) do update set ai_doc_token = excluded.ai_doc_token, ai_doc_token_hash = excluded.ai_doc_token_hash, updated_at = now()`;
+  return token;
+}
+
+/** 링크 끄기 */
+export async function revokeAiDocToken(userId: string): Promise<void> {
+  const sql = await db();
+  await sql`update user_settings set ai_doc_token = null, ai_doc_token_hash = null, updated_at = now() where user_id = ${userId}`;
+}
+
+/** 토큰 → 사용자 ID (해시로 찾는다) */
+export async function userIdByAiDocToken(token: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
+  const sql = await db();
+  const [r] = await sql<{ user_id: string }[]>`select user_id from user_settings where ai_doc_token_hash = ${tokenHash(token)}`;
+  return r?.user_id ?? null;
 }
 
 // ---------- AI 사용량 ----------

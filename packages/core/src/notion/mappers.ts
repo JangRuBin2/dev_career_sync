@@ -19,6 +19,7 @@ export function toWorkLog(page: Page): WorkLog {
     blogIdea: r.checkbox(p, k.blogIdea),
     processed: r.checkbox(p, k.processed),
     attachmentIds: r.relation(p, k.attachments),
+    link: r.url(p, k.link),
   };
 }
 
@@ -102,6 +103,9 @@ export function toAchievement(page: Page): Achievement {
     confidence: r.number(p, k.confidence),
     exposure: r.multiSelect(p, k.exposure),
     order: r.number(p, k.order),
+    category: r.select(p, k.category),
+    importance: r.number(p, k.importance),
+    replaces: r.text(p, k.replaces) || null,
   };
 }
 

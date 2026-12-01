@@ -1,10 +1,19 @@
+import { headers } from "next/headers";
 import { ActionForm } from "@/components/action-form";
+import { CopyButton } from "@/components/copy-button";
 import { Badge, Button, Card, CardTitle, Field, PageHeader, formatDateTime } from "@/components/ui";
 import { aiUsageSummary } from "@/lib/ai";
 import { getUserContext } from "@/lib/context";
-import { recentJobRuns } from "@/lib/db/store";
+import { getAiDocToken, recentJobRuns } from "@/lib/db/store";
 import { JOB_LABEL } from "@/lib/jobs";
-import { deleteAccountAction, disconnectNotionAction, runJobNowAction, saveSettingsAction } from "./actions";
+import {
+  deleteAccountAction,
+  disconnectNotionAction,
+  revokeAiDocTokenAction,
+  rotateAiDocTokenAction,
+  runJobNowAction,
+  saveSettingsAction,
+} from "./actions";
 
 // "지금 실행"(AI 호출)이 이 페이지에서 돈다
 export const maxDuration = 300;
@@ -15,8 +24,15 @@ export default async function SettingsPage() {
   const ctx = await getUserContext();
   const s = ctx.settings;
   const envMode = ctx.mode === "env";
-  const [usage, runs] = await Promise.all([aiUsageSummary(ctx), envMode ? Promise.resolve([]) : recentJobRuns(ctx.userId, 8)]);
+  const [usage, runs, aiToken] = await Promise.all([
+    aiUsageSummary(ctx),
+    envMode ? Promise.resolve([]) : recentJobRuns(ctx.userId, 8),
+    envMode ? Promise.resolve(null) : getAiDocToken(ctx.userId),
+  ]);
   const conn = ctx.connection;
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
+  const aiDocUrl = aiToken ? `${origin}/api/ai-resume/${aiToken}` : null;
 
   return (
     <>
@@ -56,6 +72,16 @@ export default async function SettingsPage() {
                 <input type="checkbox" name="autoDigest" defaultChecked={s.autoDigest} />
                 매주 금요일 18시에 Work Log 자동 정리
               </label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <Field label="성과 대분류" hint="한 줄에 하나. 이 순서대로 이력서 핵심 성과에 나와요. 맞는 분류가 없으면 「기타」로 들어가요.">
+                    <textarea name="achievementCategories" defaultValue={s.achievementCategories.join("\n")} rows={6} />
+                  </Field>
+                </div>
+                <Field label="대분류별 문장 수" hint="이력서에는 중요도 높은 순으로 이만큼만 보여요. AI 용 문서에는 전부 들어가요.">
+                  <input name="resumeTopN" type="number" min={1} max={10} defaultValue={s.resumeTopN} />
+                </Field>
+              </div>
               <Button>저장</Button>
             </fieldset>
           </ActionForm>
@@ -112,6 +138,39 @@ export default async function SettingsPage() {
           </Card>
         </div>
       </div>
+
+      {!envMode && (
+        <Card className="mt-4">
+          <CardTitle>AI 용 경력 문서</CardTitle>
+          <p className="text-sm text-muted">
+            확인 전 후보까지 근거·지표·링크를 붙여 빠짐없이 담은 문서예요. ChatGPT · Claude 에 이 링크를 주고 &quot;이 공고에 맞춰 이력서 써 줘&quot; 처럼 쓰면 돼요.
+            링크를 아는 사람은 로그인 없이 읽을 수 있으니 공유하지 마세요. 금지어는 가려서 나가요.
+          </p>
+          {aiDocUrl ? (
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{aiDocUrl}</code>
+                <CopyButton text={aiDocUrl} label="링크 복사" />
+              </div>
+              <p className="text-xs text-muted">
+                JSON: <code className="break-all">{aiDocUrl}?format=json</code>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ActionForm action={rotateAiDocTokenAction}>
+                  <Button variant="secondary">새 링크 만들기 (예전 링크 끊김)</Button>
+                </ActionForm>
+                <ActionForm action={revokeAiDocTokenAction}>
+                  <Button variant="danger">링크 끄기</Button>
+                </ActionForm>
+              </div>
+            </div>
+          ) : (
+            <ActionForm action={rotateAiDocTokenAction} className="mt-3">
+              <Button>비밀 링크 만들기</Button>
+            </ActionForm>
+          )}
+        </Card>
+      )}
 
       {!envMode && (
         <Card className="mt-4">

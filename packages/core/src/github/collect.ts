@@ -81,6 +81,20 @@ export async function listInstalledRepos(api: GithubApi): Promise<RepoInfo[]> {
   return repos.map((r) => ({ fullName: r.full_name, url: r.html_url, private: r.private }));
 }
 
+/**
+ * 개인 토큰이 읽을 수 있는 레포 중 since 이후 푸시된 것만 (fine-grained PAT 은 만들 때 고른 레포만 보인다).
+ * 최근 푸시순으로 읽다가 기간 이전이 나오면 멈춘다.
+ */
+export async function listTokenRepos(api: GithubApi, since: string): Promise<RepoInfo[]> {
+  type Item = { full_name: string; html_url: string; private: boolean; pushed_at: string | null };
+  const repos = await api.paginate<Item>("/user/repos?sort=pushed&direction=desc", {
+    stop: (page) => page.length === 0 || !page[page.length - 1]!.pushed_at || toIso(page[page.length - 1]!.pushed_at!) < since,
+  });
+  return repos
+    .filter((r) => r.pushed_at && toIso(r.pushed_at) >= since)
+    .map((r) => ({ fullName: r.full_name, url: r.html_url, private: r.private }));
+}
+
 export async function collectRepoActivity(api: GithubApi, repo: RepoInfo, login: string, w: CollectWindow): Promise<RepoActivity> {
   const base = `/repos/${repo.fullName}`;
 

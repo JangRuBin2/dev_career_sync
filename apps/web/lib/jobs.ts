@@ -1,6 +1,6 @@
 import "server-only";
 import { notify, parseDenylist } from "@careersync/core";
-import { githubAppFromEnv } from "@careersync/core/github";
+import { githubAppFromEnv, githubPatFromEnv, hasGithubSource } from "@careersync/core/github";
 import { collectGithubJob, draftPostsJob, syncRssJob, weeklyDigestJob, type JobContext, type JobResult } from "@careersync/core/jobs";
 import { createAnthropic } from "@careersync/core/llm";
 import { CareerRepo } from "@careersync/core/notion";
@@ -39,15 +39,16 @@ export function isDue(job: JobName, settings: UserSettings, lastOk: Date | null,
     return lastOk ? now.getTime() - lastOk.getTime() >= 6.5 * 24 * HOUR : isFridayKst(now);
   }
   if (job === "sync-rss" && !settings.velogUsername) return false;
-  if (job === "collect-github" && !githubAppFromEnv()) return false;
+  if (job === "collect-github" && !hasGithubSource()) return false;
   return !lastOk || now.getTime() - lastOk.getTime() >= 20 * HOUR;
 }
 
-/** GitHub App 환경변수가 없으면 건너뜀 ("지금 실행" 을 눌렀을 때 안내) */
+/** GitHub App · 개인 토큰이 모두 없으면 건너뜀 ("지금 실행" 을 눌렀을 때 안내) */
 async function collectGithub(ctx: JobContext, login: string, lastOk: Date | null): Promise<JobResult> {
   const app = githubAppFromEnv();
-  if (!app) return { status: "skipped", message: "GitHub App 이 설정되지 않았어요 (GITHUB_APP_ID · GITHUB_APP_PRIVATE_KEY)" };
-  return collectGithubJob(ctx, { app, login, lastRun: lastOk });
+  const pat = githubPatFromEnv();
+  if (!app && !pat) return { status: "skipped", message: "GitHub 수집이 설정되지 않았어요 (GITHUB_APP_ID · GITHUB_APP_PRIVATE_KEY 또는 GITHUB_PAT)" };
+  return collectGithubJob(ctx, { app, pat, login, lastRun: lastOk });
 }
 
 /**
@@ -82,6 +83,7 @@ export async function runJobForUser(userId: string, job: JobName, opts: { force?
       }
     },
     log: () => {},
+    categories: settings.achievementCategories,
   };
 
   try {

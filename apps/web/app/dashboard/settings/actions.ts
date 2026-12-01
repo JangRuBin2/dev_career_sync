@@ -1,12 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { deleteUserBlobs } from "@/lib/blob";
 import { getUserContext } from "@/lib/context";
 import { revalidateUser } from "@/lib/data";
-import { deleteNotionConnection, deleteUser, saveSettings, type JobName } from "@/lib/db/store";
+import { deleteNotionConnection, deleteUser, revokeAiDocToken, rotateAiDocToken, saveSettings, type JobName } from "@/lib/db/store";
 import { JOB_LABEL, JOB_NAMES, runJobForUser } from "@/lib/jobs";
 import { revokeNotionToken } from "@/lib/notion-oauth";
 import { SESSION_COOKIE } from "@/lib/session";
@@ -33,6 +34,25 @@ export async function saveSettingsAction(fd: FormData): Promise<ActionState> {
     const ctx = await dbContext();
     await saveSettings(ctx.userId, parseSettingsForm(fd));
     revalidateUser(ctx.userId); // 이력서 이름·금지어가 화면에 반영되도록
+  });
+}
+
+/** AI 용 경력 문서 비밀 링크 새로 만들기 (예전 링크는 바로 끊긴다) */
+export async function rotateAiDocTokenAction(): Promise<ActionState> {
+  return run(async () => {
+    const ctx = await dbContext();
+    await rotateAiDocToken(ctx.userId);
+    revalidatePath("/dashboard/settings");
+    return "새 링크를 만들었어요";
+  });
+}
+
+export async function revokeAiDocTokenAction(): Promise<ActionState> {
+  return run(async () => {
+    const ctx = await dbContext();
+    await revokeAiDocToken(ctx.userId);
+    revalidatePath("/dashboard/settings");
+    return "링크를 껐어요";
   });
 }
 

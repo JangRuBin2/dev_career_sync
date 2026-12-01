@@ -59,4 +59,10 @@ export const MIGRATIONS: string[] = [
   );
   create index job_runs_user_job on job_runs (user_id, job, started_at desc);
   `,
+  /* 2: 성과 대분류 · 대분류별 노출 개수 · AI 용 경력 문서 비밀 링크 */ `
+  alter table user_settings add column achievement_categories text;          -- 줄바꿈 구분, 비우면 기본 목록
+  alter table user_settings add column resume_top_n int not null default 4;
+  alter table user_settings add column ai_doc_token text;                    -- 암호화 (설정 화면에 링크를 다시 보여 주려고)
+  alter table user_settings add column ai_doc_token_hash text unique;        -- sha256, 조회용
+  `,
 ];

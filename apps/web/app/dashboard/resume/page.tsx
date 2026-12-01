@@ -29,6 +29,8 @@ export default async function ResumePage({ searchParams }: { searchParams: Promi
     profile: profileOf(ctx),
     projects,
     achievements,
+    categories: ctx.settings.achievementCategories,
+    topN: ctx.settings.resumeTopN,
   });
   // 제출·PDF 용 문서에는 자동 생성 표시를 뺀다 (Notion 페이지에는 남김)
   const doc = markdown.replace(/^> CareerSync 자동 생성.*\n/m, "");

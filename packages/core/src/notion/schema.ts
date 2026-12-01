@@ -115,6 +115,10 @@ export const P = {
     confidence: "추천 신뢰도",
     exposure: "노출",
     order: "정렬",
+    // 대분류 · 중요도 (2026-12-01 추가 — 기존 DB 에는 주간 정리가 시작할 때 채운다)
+    category: "대분류",
+    importance: "중요도",
+    replaces: "대체할 성과 ID", // 이미 확인된 성과를 갱신하는 후보면 그 성과 ID
   },
   posts: {
     title: "제목",
@@ -159,7 +163,8 @@ export const OPT = {
   unit: ["ms", "%", "건", "시간", "원", "회", "초", "MB"],
   direction: ["낮을수록 좋음", "높을수록 좋음"],
   confidence: ["직접 측정", "추정", "팀 공유"],
-  assignment: ["추천됨", "확인됨", "새 프로젝트", "보류", "반려"],
+  // 대체됨: 같은 주제의 갱신안을 확인해서 밀려난 성과
+  assignment: ["추천됨", "확인됨", "새 프로젝트", "보류", "반려", "대체됨"],
   exposure: ["이력서", "포트폴리오"],
   postStatus: ["소재", "초안", "검토대기", "검토완료", "임시저장됨", "발행됨", "실패"],
   // 자동 발행(velog API) 전용 — 현재는 사용하지 않음 (AUTO_PUBLISH=1 일 때만)
@@ -182,6 +187,22 @@ export type PostMode = (typeof OPT.postMode)[number];
 export type Platform = (typeof OPT.platform)[number];
 export type Visibility = (typeof OPT.visibility)[number];
 export type AttachmentKind = (typeof OPT.attachmentKind)[number];
+
+/**
+ * 성과 대분류 기본값 (설정에서 바꿀 수 있다). 회사·서비스 이름 없이 역량 축으로 묶는다.
+ * 목록에 없는 분류는 "기타" 로 들어간다.
+ */
+export const DEFAULT_CATEGORIES = [
+  "주문 · 결제 · 재고",
+  "상품 · 전시 관리",
+  "검색",
+  "성능 개선",
+  "관리자 도구",
+  "프론트엔드 이관 · UI",
+  "테스트 · 품질 · 개발 환경",
+  "AI 활용 개발",
+] as const;
+export const OTHER_CATEGORY = "기타";
 
 /** Metrics 개선율 Notion 수식 (방향 반영) */
 export const IMPROVEMENT_FORMULA = `if(prop("${P.metrics.before}") == 0, 0, if(prop("${P.metrics.direction}") == "낮을수록 좋음", round((prop("${P.metrics.before}") - prop("${P.metrics.after}")) / prop("${P.metrics.before}") * 1000) / 10, round((prop("${P.metrics.after}") - prop("${P.metrics.before}")) / prop("${P.metrics.before}") * 1000) / 10))`;
@@ -275,6 +296,9 @@ export const DB_SPECS: Record<DbKey, DbSpec> = {
     [P.achievements.confidence]: { type: "number" },
     [P.achievements.exposure]: { type: "multi_select", options: OPT.exposure },
     [P.achievements.order]: { type: "number" },
+    [P.achievements.category]: { type: "select", options: DEFAULT_CATEGORIES },
+    [P.achievements.importance]: { type: "number" },
+    [P.achievements.replaces]: { type: "rich_text" },
   },
   posts: {
     [P.posts.title]: { type: "title" },

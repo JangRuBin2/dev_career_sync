@@ -26,6 +26,8 @@ export interface WorkLog {
   blogIdea: boolean;
   processed: boolean;
   attachmentIds: string[];
+  /** GitHub 수집 행의 PR · 커밋 링크 */
+  link: string | null;
 }
 
 export interface Project {
@@ -93,6 +95,12 @@ export interface Achievement {
   confidence: number | null;
   exposure: string[];
   order: number | null;
+  /** 대분류 (예: 성능 개선). 예전 성과는 null */
+  category: string | null;
+  /** 1~5. 예전 성과는 null */
+  importance: number | null;
+  /** 이미 확인된 성과를 갱신하는 후보면 그 성과 ID */
+  replaces: string | null;
 }
 
 export interface Post {

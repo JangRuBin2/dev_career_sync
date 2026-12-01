@@ -97,11 +97,13 @@ export function buildGithubWorkLogs(
       const parts: string[] = [];
       if (d.commits.length) parts.push(`커밋 ${d.commits.length}건`);
       if (d.issues.length) parts.push(`이슈 ${d.issues.length}건`);
+      // 변경 규모는 레포당 최근 커밋 일부만 가져오므로, 그날 커밋 전부에 있을 때만 합계를 쓴다 (없으면 +0 / -0 으로 보이지 않게)
+      const allStats = d.commits.every((c) => c.additions !== undefined);
       const add = d.commits.reduce((s, c) => s + (c.additions ?? 0), 0);
       const del = d.commits.reduce((s, c) => s + (c.deletions ?? 0), 0);
       const lines = [`GitHub · ${repo.fullName} · ${date} 활동`];
       if (d.commits.length) {
-        lines.push("", `커밋 (+${add} / -${del}):`);
+        lines.push("", allStats ? `커밋 (+${add} / -${del}):` : "커밋:");
         for (const c of d.commits) {
           const stat = c.additions !== undefined ? ` (+${c.additions}/-${c.deletions ?? 0})` : "";
           lines.push(`- ${firstLine(c.message)}${stat}`);
