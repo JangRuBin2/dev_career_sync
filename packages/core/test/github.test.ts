@@ -1,6 +1,17 @@
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildGithubWorkLogs, collectRepoActivity, githubApi, githubAppFromEnv, normalizeRepoUrl, signAppJwt, type RepoActivity } from "../src/github";
+import {
+  buildGithubWorkLogs,
+  collectRepoActivity,
+  githubApi,
+  githubAppFromEnv,
+  githubPatFromEnv,
+  hasGithubSource,
+  listTokenRepos,
+  normalizeRepoUrl,
+  signAppJwt,
+  type RepoActivity,
+} from "../src/github";
 
 const repo = { fullName: "me/app", url: "https://github.com/me/app", private: true };
 
@@ -52,6 +63,15 @@ describe("buildGithubWorkLogs", () => {
     expect(day.content).toContain("- fix: 오타 (+2/-1)");
     expect(day.content).toContain("  상세 설명");
     expect(day.content).toContain("- #3 로그인 버그 (열고 닫음)");
+    // 커밋 b 는 변경 규모가 없으므로 합계(+2 / -1 처럼 일부만 더한 값)를 쓰지 않는다
+    expect(day.content).toContain("커밋:\n");
+    expect(day.content).not.toContain("커밋 (+");
+  });
+
+  it("그날 커밋 전부에 변경 규모가 있으면 합계를 쓴다", () => {
+    const only = { ...activity, prs: [], releases: [], issues: [], commits: [activity.commits[0]!] };
+    const [day] = buildGithubWorkLogs([only], { existingKeys: new Set(), projectIdByRepoUrl: new Map() });
+    expect(day!.content).toContain("커밋 (+2 / -1):");
   });
 
   it("이미 넣은 출처 키는 건너뛴다", () => {
@@ -76,6 +96,30 @@ describe("GitHub App 인증", () => {
     v.update(`${h}.${p}`);
     expect(v.verify(publicKey, Buffer.from(s!, "base64url"))).toBe(true);
     expect(JSON.parse(Buffer.from(p!, "base64url").toString())).toMatchObject({ iss: "42" });
+  });
+});
+
+describe("개인 토큰", () => {
+  it("GITHUB_PAT 이 있으면 수집 가능", () => {
+    expect(githubPatFromEnv({})).toBeNull();
+    expect(githubPatFromEnv({ GITHUB_PAT: " t " })).toBe("t");
+    expect(hasGithubSource({ GITHUB_PAT: "t" })).toBe(true);
+    expect(hasGithubSource({})).toBe(false);
+  });
+
+  it("기간 안에 푸시된 레포만, 오래된 레포가 나오면 더 읽지 않는다", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      const body = [
+        { full_name: "corp/api", html_url: "https://github.com/corp/api", private: true, pushed_at: "2026-10-20T00:00:00Z" },
+        { full_name: "corp/old", html_url: "https://github.com/corp/old", private: true, pushed_at: "2026-01-01T00:00:00Z" },
+      ];
+      return new Response(JSON.stringify(body), { headers: { link: '<https://api.github.com/user/repos?page=2>; rel="next"' } });
+    }) as typeof fetch;
+    const repos = await listTokenRepos(githubApi("t", fetchImpl), "2026-10-01T00:00:00.000Z");
+    expect(repos.map((r) => r.fullName)).toEqual(["corp/api"]);
+    expect(calls).toHaveLength(1);
   });
 });
 

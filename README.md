@@ -103,6 +103,18 @@ https://www.notion.so/profile/integrations → **Public** integration 생성
 5. 설정 화면 "GitHub 수집 지금 실행" 으로 확인. 첫 실행은 최근 14일, 오늘 활동은 다음 날 들어가요.
    Projects 의 `저장소 URL` 이 레포 주소와 같으면 그 프로젝트에 자동 연결돼요.
 
+**App 을 설치할 수 없는 레포 (회사 조직처럼 멤버 권한만 있을 때)** — 읽기 전용 개인 토큰으로 읽어요.
+1. GitHub → Settings → Developer settings → **Personal access tokens → Fine-grained tokens → Generate new token**
+   - Resource owner: 회사 조직, Repository access: **Only select repositories** 로 모을 레포 선택
+   - Repository permissions: **Contents · Issues · Pull requests = Read-only** (Metadata 는 자동)
+   - 조직이 토큰 승인을 요구하면 승인 뒤에 동작해요
+2. 환경변수 `GITHUB_PAT` 등록. App 과 함께 써도 되고, 같은 레포는 App 쪽으로 한 번만 모아요.
+
+### 7. 성과 대분류 · AI 용 경력 문서
+- 설정 화면 **성과 대분류**(한 줄에 하나)와 **대분류별 문장 수**: 이력서 `핵심 성과` 는 대분류마다 중요도 높은 확인된 성과만 이만큼 보여요.
+- 설정 화면 **AI 용 경력 문서 → 비밀 링크 만들기**: 확인 전 후보까지 근거·지표·링크를 붙인 Markdown(`?format=json` 은 JSON).
+  ChatGPT · Claude 에 링크를 주고 공고 맞춤 이력서를 부탁할 때 써요. 링크를 아는 사람은 로그인 없이 읽으니 공유하지 마세요.
+
 ### 1인용에서 옮겨 오기 (기존 데이터 유지)
 1. 위 셋업 후 본인 GitHub 로 로그인 → **Notion 연결** 에서 기존 CareerSync 상위 페이지를 선택 → **"기존 CareerSync DB 를 찾아서 연결했어요"** (DB 7개 + 이력서 페이지를 제목으로 찾아 재사용)
 2. 설정 화면에 이름·한 줄 소개·금지어(DENYLIST)·velog·알림 웹훅을 옮겨 적기

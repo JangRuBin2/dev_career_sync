@@ -271,12 +271,21 @@ export class CareerRepo {
     return (await this.queryAll("achievements", filter)).map(m.toAchievement);
   }
 
+  /** 대분류 · 중요도 도입 전: Achievements 에 대분류·중요도·대체할 성과 ID 속성이 없으면 만든다 */
+  async ensureAchievementProps(): Promise<string[]> {
+    return addMissingProperties(this.notion, this.ds.achievements, "achievements");
+  }
+
   async createAchievementCandidate(input: {
     text: string;
     recordId: string;
     suggestedProjectId: string | null;
     suggestedProjectName: string;
     confidence: number;
+    category?: string | null;
+    importance?: number | null;
+    /** 이미 확인된 성과의 갱신안이면 그 성과 ID */
+    replaces?: string | null;
   }) {
     const k = P.achievements;
     return this.create("achievements", {
@@ -288,6 +297,21 @@ export class CareerRepo {
       [k.confidence]: w.number(Math.round(input.confidence * 100) / 100),
       [k.assignment]: w.select("추천됨"),
       [k.exposure]: w.multiSelect(["이력서", "포트폴리오"]),
+      ...(input.category ? { [k.category]: w.select(input.category) } : {}),
+      ...(input.importance ? { [k.importance]: w.number(input.importance) } : {}),
+      ...(input.replaces ? { [k.replaces]: w.text(input.replaces) } : {}),
+    });
+  }
+
+  /** 아직 확인 전(추천됨 · 보류)인 후보를 같은 주제의 새 근거로 갱신 — 후보가 주마다 쌓이지 않게 */
+  async mergeIntoCandidate(id: string, input: { text: string; recordId: string; category: string | null; importance: number | null }) {
+    const k = P.achievements;
+    const current = m.toAchievement(await this.getPage(id));
+    await this.update(id, {
+      [k.text]: w.title(input.text),
+      [k.records]: w.relation([...new Set([...current.recordIds, input.recordId])]),
+      ...(input.category ? { [k.category]: w.select(input.category) } : {}),
+      ...(input.importance ? { [k.importance]: w.number(Math.max(input.importance, current.importance ?? 0)) } : {}),
     });
   }
 
@@ -321,6 +345,10 @@ export class CareerRepo {
     // 근거 Record 도 같은 프로젝트로 묶고 확정한다
     const achievement = m.toAchievement(await this.getPage(id));
     for (const recordId of achievement.recordIds) await this.confirmRecord(recordId, projectId);
+    // 갱신안을 확인했으면 예전 문장은 이력서에서 내린다
+    if (achievement.replaces && achievement.replaces !== id) {
+      await this.update(achievement.replaces, { [k.assignment]: w.select("대체됨") });
+    }
     return projectId;
   }
 

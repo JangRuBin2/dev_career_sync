@@ -1,3 +1,4 @@
+import { DEFAULT_CATEGORIES, OTHER_CATEGORY } from "@careersync/core/notion";
 import type { UserSettings } from "./db/store";
 
 /** 알림 웹훅은 서버(cron)가 호출하므로 SSRF 방지를 위해 Slack · Discord 웹훅만 허용 */
@@ -29,6 +30,15 @@ const intIn = (raw: string, min: number, max: number, label: string) => {
   return n;
 };
 
+/** 대분류: 한 줄에 하나, 순서 = 이력서 순서. 비우면 기본 목록 */
+export function parseCategories(raw: string): string[] {
+  const list = [...new Set(raw.split(/\r?\n/).map((c) => c.trim()).filter(Boolean))];
+  if (list.length > 15) throw new Error("대분류는 15개까지 쓸 수 있어요");
+  if (list.some((c) => c.length > 30)) throw new Error("대분류 이름은 30자 이하로 써 주세요");
+  if (list.includes(OTHER_CATEGORY)) throw new Error(`"${OTHER_CATEGORY}" 는 자동으로 붙어요. 목록에서 빼 주세요`);
+  return list.length ? list : [...DEFAULT_CATEGORIES];
+}
+
 export function parseSettingsForm(fd: FormData): UserSettings {
   const s = (k: string) => (typeof fd.get(k) === "string" ? String(fd.get(k)).trim() : "");
   const denylist = s("denylist");
@@ -42,5 +52,7 @@ export function parseSettingsForm(fd: FormData): UserSettings {
     postLeadDays: intIn(s("postLeadDays") || "3", 0, 14, "초안 미리 만들기"),
     notifyWebhookUrl: validateWebhookUrl(s("notifyWebhookUrl")),
     autoDigest: fd.get("autoDigest") === "on",
+    achievementCategories: parseCategories(s("achievementCategories")),
+    resumeTopN: intIn(s("resumeTopN") || "4", 1, 10, "대분류별 문장 수"),
   };
 }

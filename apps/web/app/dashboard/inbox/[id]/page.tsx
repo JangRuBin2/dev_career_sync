@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { lineDiff, previewAssignment } from "@careersync/core";
 import type { Project } from "@careersync/core/notion";
 import { Button, Card, CardTitle, Field, PageHeader } from "@/components/ui";
+import { requireReady } from "@/lib/context";
 import { getAchievements, getProjects } from "@/lib/data";
 import { kstDate } from "@careersync/core";
 import { resolveAchievementAction } from "../../actions";
@@ -119,11 +120,26 @@ export default async function PreviewPage({ params, searchParams }: { params: Pr
     );
   }
   const confirmed = candidates.filter((a) => a.assignment === "확인됨" || a.assignment === "새 프로젝트");
-  const { before, after } = previewAssignment({ project, achievements: confirmed, candidate, text });
+  const { settings } = await requireReady();
+  const { before, after } = previewAssignment({ project, achievements: confirmed, candidate, text, topN: settings.resumeTopN });
+  const unchanged = before === after;
 
   return (
     <>
-      <PageHeader title={`"${project.name}" 에 추가`} description="초록색 줄이 이력서에 새로 들어갈 내용이에요." action={back} />
+      <PageHeader
+        title={`"${project.name}" 에 추가`}
+        description={
+          candidate.category
+            ? `핵심 성과 「${candidate.category}」 섹션이 바뀌어요. 초록색 줄이 새로 들어갈 내용이에요.`
+            : "초록색 줄이 이력서에 새로 들어갈 내용이에요."
+        }
+        action={back}
+      />
+      {unchanged && (
+        <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
+          이 대분류의 상위 {settings.resumeTopN}개 안에 들지 않아 사람용 이력서는 그대로예요. 적용하면 AI 용 문서에는 확인된 성과로 들어가요.
+        </p>
+      )}
       <Card>
         <CardTitle>이력서 섹션 Before → After</CardTitle>
         <Diff before={before} after={after} />

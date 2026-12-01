@@ -15,8 +15,11 @@ import {
   githubApi,
   installationToken,
   listInstalledRepos,
+  listTokenRepos,
   normalizeRepoUrl,
+  type GithubApi,
   type GithubAppConfig,
+  type RepoInfo,
 } from "../github";
 
 export type JobTag = "projects" | "records" | "metrics" | "achievements" | "posts" | "attachments" | "worklogs";
@@ -32,6 +35,8 @@ export interface JobContext {
   withAi?: <T>(kind: "digest" | "draft", fn: () => Promise<T>) => Promise<T>;
   dryRun?: boolean;
   log?: (msg: string) => void;
+  /** 성과 대분류 (설정). 없으면 기본 목록 */
+  categories?: readonly string[];
 }
 
 export interface JobResult {
@@ -62,7 +67,21 @@ export async function weeklyDigestJob(ctx: JobContext): Promise<JobResult> {
   const end = kstDate();
   const start = masked.find((l) => l.date)?.date ?? addDays(end, -6);
 
-  const digest = await withAi("digest", () => runWeeklyDigest(ctx.anthropic(), { logs: masked, projects, period: { start, end } }));
+  if (!ctx.dryRun) {
+    const added = await repo.ensureAchievementProps();
+    if (added.length) log(`Achievements 속성 추가: ${added.join(", ")}`);
+  }
+  // 같은 주제면 새로 만들지 않고 갱신하도록 기존 성과를 함께 넘긴다
+  const existing = (await repo.listAchievements({ assignment: ["추천됨", "보류", "확인됨", "새 프로젝트"] })).map((a) => ({
+    ...a,
+    text: maskText(a.text, rules),
+  }));
+  const existingById = new Map(existing.map((a) => [a.id, a]));
+  const categories = ctx.categories;
+
+  const digest = await withAi("digest", () =>
+    runWeeklyDigest(ctx.anthropic(), { logs: masked, projects, period: { start, end }, categories, existing }),
+  );
   if (ctx.dryRun) {
     log(JSON.stringify(digest, null, 2));
     return { status: "skipped", message: "dry-run: Notion 에 쓰지 않음" };
@@ -71,6 +90,7 @@ export async function weeklyDigestJob(ctx: JobContext): Promise<JobResult> {
   const week = isoWeekLabel(end);
   let metricCount = 0;
   let achievementCount = 0;
+  let mergedCount = 0;
   for (const rec of digest.records) {
     const projectId = rec.projectMatch.projectId;
     const recordId = await repo.createRecord({
@@ -91,13 +111,26 @@ export async function weeklyDigestJob(ctx: JobContext): Promise<JobResult> {
       metricCount++;
     }
     const projectName = projectId ? (projects.find((p) => p.id === projectId)?.name ?? "") : (rec.projectMatch.newProjectName ?? rec.title);
-    for (const text of rec.achievements) {
+    for (const a of rec.achievements) {
+      const target = a.mergeInto ? existingById.get(a.mergeInto) : undefined;
+      // 아직 확인 전인 후보면 그 후보를 갱신 (Inbox 에 같은 주제가 쌓이지 않게)
+      if (target && (target.assignment === "추천됨" || target.assignment === "보류")) {
+        await repo.mergeIntoCandidate(target.id, { text: a.text, recordId, category: a.category, importance: a.importance });
+        mergedCount++;
+        continue;
+      }
+      // 이미 이력서에 있는 성과면 "갱신안" 후보로 — 확인하면 예전 문장이 대체됨으로 바뀐다
+      const targetProjectId = target?.projectIds[0] ?? null;
+      const targetProjectName = targetProjectId ? (projects.find((p) => p.id === targetProjectId)?.name ?? "") : "";
       await repo.createAchievementCandidate({
-        text,
+        text: a.text,
         recordId,
-        suggestedProjectId: projectId,
-        suggestedProjectName: projectName,
-        confidence: rec.projectMatch.confidence,
+        suggestedProjectId: target ? targetProjectId : projectId,
+        suggestedProjectName: target && targetProjectId ? targetProjectName : projectName,
+        confidence: target ? 1 : rec.projectMatch.confidence,
+        category: a.category,
+        importance: a.importance,
+        replaces: target?.id ?? null,
       });
       achievementCount++;
     }
@@ -113,7 +146,8 @@ export async function weeklyDigestJob(ctx: JobContext): Promise<JobResult> {
   await repo.markWorkLogsProcessed(logs.map((l) => l.id));
   await ctx.revalidate(["records", "metrics", "achievements", "posts", "worklogs"]);
 
-  const summary = `기록 ${digest.records.length}건 · 지표 ${metricCount}건 · 성과 후보 ${achievementCount}건 · 글감 ${digest.blogIdeas.length}건`;
+  const merged = mergedCount ? ` (기존 후보 갱신 ${mergedCount}건)` : "";
+  const summary = `기록 ${digest.records.length}건 · 지표 ${metricCount}건 · 성과 후보 ${achievementCount}건${merged} · 글감 ${digest.blogIdeas.length}건`;
   const warn = digest.securityNotes.length ? `\n⚠️ 보안 확인 필요: ${digest.securityNotes.join(" / ")}` : "";
   await ctx.notify(`📦 ${week} 다이제스트: ${summary}\n👉 대시보드 Inbox 에서 프로젝트 배정을 확인하세요.${warn}`);
   return { status: "ok", message: summary };
@@ -182,7 +216,10 @@ export async function draftPostsJob(ctx: JobContext, opts: DraftOptions): Promis
 // ---------- GitHub 활동 수집 ----------
 
 export interface CollectGithubOptions {
-  app: GithubAppConfig;
+  /** 직접 고른 개인 레포 (읽기 전용 App) */
+  app: GithubAppConfig | null;
+  /** App 을 설치할 수 없는 레포 (회사 조직 등) — 읽기 전용 fine-grained 개인 토큰 */
+  pat?: string | null;
   /** 활동을 모을 GitHub 계정 (로그인한 본인) */
   login: string;
   /** 마지막 성공 실행. 없으면 최근 14일부터 */
@@ -209,12 +246,27 @@ export async function collectGithubJob(ctx: JobContext, opts: CollectGithubOptio
     if (added.length) log(`Work Log 속성 추가: ${added.join(", ")}`);
   }
 
-  const api = githubApi(await installationToken(opts.app, opts.fetchImpl), opts.fetchImpl);
-  const repos = await listInstalledRepos(api);
-  if (repos.length === 0) return { status: "skipped", message: "GitHub App 이 설치된 레포 없음" };
+  // App 레포 먼저, 개인 토큰 레포는 App 에 없는 것만 (같은 레포를 두 번 모으지 않도록)
+  const sources: { api: GithubApi; repos: RepoInfo[] }[] = [];
+  const seen = new Set<string>();
+  const add = (api: GithubApi, list: RepoInfo[]) => {
+    const fresh = list.filter((r) => !seen.has(r.fullName.toLowerCase()));
+    for (const r of fresh) seen.add(r.fullName.toLowerCase());
+    if (fresh.length) sources.push({ api, repos: fresh });
+  };
+  if (opts.app) {
+    const api = githubApi(await installationToken(opts.app, opts.fetchImpl), opts.fetchImpl);
+    add(api, await listInstalledRepos(api));
+  }
+  if (opts.pat) {
+    const api = githubApi(opts.pat, opts.fetchImpl);
+    add(api, await listTokenRepos(api, window.since));
+  }
+  const repos = sources.flatMap((s) => s.repos);
+  if (repos.length === 0) return { status: "skipped", message: "모을 레포 없음 (App 설치 레포 · 토큰 레포 중 기간 안에 푸시된 것 없음)" };
 
   const activity = [];
-  for (const r of repos) activity.push(await collectRepoActivity(api, r, opts.login, window));
+  for (const s of sources) for (const r of s.repos) activity.push(await collectRepoActivity(s.api, r, opts.login, window));
 
   const projects = await repo.listProjects();
   const projectIdByRepoUrl = new Map(projects.filter((p) => p.repoUrl).map((p) => [normalizeRepoUrl(p.repoUrl!), p.id]));

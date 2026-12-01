@@ -22,6 +22,17 @@ export function githubAppFromEnv(env: Record<string, string | undefined> = proce
   return { appId, privateKey, installationId: env.GITHUB_APP_INSTALLATION_ID?.trim() || undefined };
 }
 
+/**
+ * App 을 설치할 수 없는 레포(예: 멤버 권한만 있는 회사 조직)용 개인 토큰.
+ * fine-grained PAT 에 Contents · Pull requests · Issues · Metadata 읽기 권한만 주고 레포를 골라 만든다.
+ */
+export function githubPatFromEnv(env: Record<string, string | undefined> = process.env): string | null {
+  return env.GITHUB_PAT?.trim() || null;
+}
+
+/** 수집에 쓸 수 있는 인증이 하나라도 있는지 */
+export const hasGithubSource = (env: Record<string, string | undefined> = process.env) => !!githubAppFromEnv(env) || !!githubPatFromEnv(env);
+
 const b64url = (data: string | Buffer) => Buffer.from(data).toString("base64url");
 
 export function signAppJwt(cfg: GithubAppConfig, now = Date.now()): string {

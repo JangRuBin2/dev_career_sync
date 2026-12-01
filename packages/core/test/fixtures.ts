@@ -29,6 +29,9 @@ export const achievement = (over: Partial<Achievement> = {}): Achievement => ({
   confidence: 0.9,
   exposure: ["이력서"],
   order: 1,
+  category: null,
+  importance: null,
+  replaces: null,
   ...over,
 });
 
@@ -63,5 +66,6 @@ export const log = (over: Partial<WorkLog> = {}): WorkLog => ({
   blogIdea: true,
   processed: false,
   attachmentIds: [],
+  link: null,
   ...over,
 });

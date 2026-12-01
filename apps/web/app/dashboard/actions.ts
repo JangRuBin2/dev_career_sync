@@ -58,7 +58,13 @@ async function applyResume(): Promise<string> {
   const ctx = await requireReady();
   const repo = ctx.repo;
   const [projects, achievements] = await Promise.all([repo.listProjects(), repo.listAchievements({ assignment: ["확인됨", "새 프로젝트"] })]);
-  const markdown = renderResume({ profile: profileOf(ctx), projects, achievements });
+  const markdown = renderResume({
+    profile: profileOf(ctx),
+    projects,
+    achievements,
+    categories: ctx.settings.achievementCategories,
+    topN: ctx.settings.resumeTopN,
+  });
   const pageId = ctx.resumePageId;
   if (!pageId) throw new Error("이력서 페이지가 아직 없어요. 설정에서 Notion 연결을 확인하세요.");
   await repo.replacePageMarkdown(pageId, markdown);
